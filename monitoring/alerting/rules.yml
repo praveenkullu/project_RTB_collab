@@ -1,0 +1,47 @@
+groups:
+  - name: rtb_alerts
+    interval: 30s
+    rules:
+
+      # P99 latency > 500ms sustained for 5 minutes
+      - alert: HighLatency
+        expr: histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (job, le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High P99 latency on {{ $labels.job }}"
+          description: "P99 latency is {{ $value | humanizeDuration }} on {{ $labels.job }}"
+
+      # Fraud rejection rate > 50% for 10 minutes (possible false positive spike or attack)
+      - alert: HighFraudRate
+        expr: |
+          sum(rate(bid_decision_total{decision="fraud-reject"}[5m]))
+          /
+          sum(rate(bid_decision_total[5m])) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fraud rejection rate exceeds 50%"
+          description: "{{ $value | humanizePercentage }} of bids are being rejected as fraud"
+
+      # Any service health check failing for 1 minute
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "{{ $labels.job }} has been unreachable for more than 1 minute"
+
+      # Kafka consumer lag > 10000 for 5 minutes
+      - alert: KafkaConsumerLagHigh
+        expr: kafka_consumer_group_lag > 10000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Kafka consumer lag on {{ $labels.topic }}"
+          description: "Consumer lag is {{ $value }} on topic {{ $labels.topic }}"

@@ -1,0 +1,358 @@
+version: "3.9"
+
+# Full RTB Stack
+# Start everything: docker compose up -d
+# Start only infra:  docker compose up -d kafka kafka-init redis postgres jobmanager taskmanager prometheus grafana
+
+networks:
+  rtb-net:
+    driver: bridge
+
+volumes:
+  kafka-data:
+  redis-data:
+  postgres-data:
+  grafana-data:
+  prometheus-data:
+  flink-checkpoints:
+
+services:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # INFRASTRUCTURE
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka
+    hostname: kafka
+    networks: [rtb-net]
+    ports: ["9092:9092", "9101:9101"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENERS: PLAINTEXT://kafka:29092,CONTROLLER://kafka:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_JMX_PORT: 9101
+      KAFKA_JMX_HOSTNAME: localhost
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qg"
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka-init
+    networks: [rtb-net]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      "
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic bid-requests --partitions 3 --replication-factor 1
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic click-events --partitions 3 --replication-factor 1
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic fraud-alerts --partitions 1 --replication-factor 1
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic enriched-bid-requests --partitions 3 --replication-factor 1
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic enriched-click-events --partitions 3 --replication-factor 1
+      echo 'Topics ready'
+      "
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    hostname: redis
+    networks: [rtb-net]
+    ports: ["6379:6379"]
+    command: >
+      redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save 60 1000
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    hostname: postgres
+    networks: [rtb-net]
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_DB: rtb
+      POSTGRES_USER: rtb
+      POSTGRES_PASSWORD: rtb_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rtb -d rtb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  jobmanager:
+    image: flink:1.18-java11
+    container_name: jobmanager
+    hostname: jobmanager
+    networks: [rtb-net]
+    ports: ["8081:8081"]
+    command: jobmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        state.backend: filesystem
+        state.checkpoints.dir: file:///flink-checkpoints
+        execution.checkpointing.interval: 30000
+    volumes: [flink-checkpoints:/flink-checkpoints]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/overview"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  taskmanager:
+    image: flink:1.18-java11
+    container_name: taskmanager
+    hostname: taskmanager
+    networks: [rtb-net]
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        state.backend: filesystem
+        state.checkpoints.dir: file:///flink-checkpoints
+    volumes: [flink-checkpoints:/flink-checkpoints]
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    hostname: prometheus
+    networks: [rtb-net]
+    ports: ["9090:9090"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerting/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    hostname: grafana
+    networks: [rtb-net]
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # DATA PIPELINE (Kafka Producers)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  avazu-producer:
+    build:
+      context: ./producers
+    container_name: avazu-producer
+    networks: [rtb-net]
+    volumes: [./data:/app/data:ro]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_BID_REQUESTS: bid-requests
+      AVAZU_FILE: data/avazu/avazu_dev.csv
+      PRODUCER_RATE: "500"
+    command: ["python", "avazu_producer.py", "--loop"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  talkingdata-producer:
+    build:
+      context: ./producers
+    container_name: talkingdata-producer
+    networks: [rtb-net]
+    volumes: [./data:/app/data:ro]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_CLICK_EVENTS: click-events
+      TD_FILE: data/talkingdata/td_dev.csv
+      PRODUCER_RATE: "300"
+    command: ["python", "talkingdata_producer.py", "--loop"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # FEATURE ENGINEERING (Flink Jobs)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  flink-ctr-job:
+    build:
+      context: ./flink-jobs
+    container_name: flink-ctr-job
+    networks: [rtb-net]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_TTL_SHORT: "900"
+      REDIS_TTL_LONG: "7200"
+    command: ["python3", "ctr_feature_job.py"]
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: on-failure
+
+  flink-fraud-job:
+    build:
+      context: ./flink-jobs
+    container_name: flink-fraud-job
+    networks: [rtb-net]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_TTL_SHORT: "900"
+      REDIS_TTL_LONG: "7200"
+    command: ["python3", "fraud_feature_job.py"]
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: on-failure
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # ML SERVING
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  ctr-service:
+    build:
+      context: ./services/ctr-service
+    container_name: ctr-service
+    networks: [rtb-net]
+    ports: ["8001:8001"]
+    volumes: [./ml/models:/app/models:ro]
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MODELS_DIR: /app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  fraud-service:
+    build:
+      context: ./services/fraud-service
+    container_name: fraud-service
+    networks: [rtb-net]
+    ports: ["8002:8002"]
+    volumes: [./ml/models:/app/models:ro]
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MODELS_DIR: /app/models
+      FRAUD_SCORE_THRESHOLD: "0.7"
+      FRAUD_WEIGHT_RULES: "0.4"
+      FRAUD_WEIGHT_ANOMALY: "0.25"
+      FRAUD_WEIGHT_SUPERVISED: "0.35"
+      MAX_CLICKS_PER_MINUTE: "100"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # BID DECISION ENGINE
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  bid-engine:
+    build:
+      context: ./services/bid-engine
+    container_name: bid-engine
+    networks: [rtb-net]
+    ports: ["8003:8003"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_ENRICHED_BID: enriched-bid-requests
+      CTR_SERVICE_URL: http://ctr-service:8001
+      FRAUD_SERVICE_URL: http://fraud-service:8002
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: rtb
+      POSTGRES_USER: rtb
+      POSTGRES_PASSWORD: rtb_password
+      FRAUD_SCORE_THRESHOLD: "0.7"
+      MIN_CTR_THRESHOLD: "0.01"
+      BASE_CPM: "2.0"
+      MIN_BID_PRICE: "0.1"
+      SERVICE_TIMEOUT_MS: "200"
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      ctr-service:
+        condition: service_healthy
+      fraud-service:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8003/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

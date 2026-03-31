@@ -1,0 +1,162 @@
+{
+  "title": "RTB Pipeline Dashboard",
+  "uid": "rtb-pipeline",
+  "schemaVersion": 36,
+  "version": 1,
+  "refresh": "10s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Bid Throughput (decisions/sec)",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(bid_decision_total[1m])) by (decision)",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Fraud Rejection Rate (%)",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "100 * sum(rate(bid_decision_total{decision='fraud-reject'}[5m])) / sum(rate(bid_decision_total[5m]))",
+          "legendFormat": "fraud reject %"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "E2E Bid Latency (ms) — P50/P95/P99",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 6, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(bid_e2e_latency_ms_bucket[5m])) by (le))",
+          "legendFormat": "P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bid_e2e_latency_ms_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(bid_e2e_latency_ms_bucket[5m])) by (le))",
+          "legendFormat": "P99"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Fraud Layer Triggers (events/min)",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 6, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(fraud_layer_triggers_total[1m])) by (layer)",
+          "legendFormat": "{{layer}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "CTR Score Distribution",
+      "type": "histogram",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(ctr_prediction_score_bucket[5m])) by (le)",
+          "legendFormat": "le={{le}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Fraud Score Distribution",
+      "type": "histogram",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(fraud_score_distribution_bucket[5m])) by (le)",
+          "legendFormat": "le={{le}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Service Request Rate (req/sec)",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 18, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total[1m])) by (job)",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Service HTTP Error Rate (%)",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 18, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "100 * sum(rate(http_requests_total{status_code=~'5..'}[5m])) by (job) / sum(rate(http_requests_total[5m])) by (job)",
+          "legendFormat": "{{job}} error %"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Service UP Status",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 4},
+      "targets": [
+        {
+          "expr": "up",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "options": {"colorMode": "background"},
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "DOWN", "color": "red"}, "1": {"text": "UP", "color": "green"}}}
+          ]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Bid Price Distribution (USD)",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 28, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(bid_price_usd_bucket[5m])) by (le))",
+          "legendFormat": "P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bid_price_usd_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Bid Decisions by Type (last 5min)",
+      "type": "piechart",
+      "gridPos": {"x": 12, "y": 28, "w": 12, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(rate(bid_decision_total[5m])) by (decision)",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    }
+  ]
+}
