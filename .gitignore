@@ -1,0 +1,17 @@
+.ext
+data/
+ml/models/
+*.pyc
+__pycache__/
+.env.local
+*.log
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+*.class
+target/
+.claude
+CLAUDE.md
