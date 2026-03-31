@@ -63,7 +63,10 @@ def encode_categoricals(df: pd.DataFrame, encoders: dict = None, fit: bool = Tru
 
         if fit:
             le = LabelEncoder()
-            df[col] = le.fit_transform(df[col])
+            # Include "unknown" so the encoder can handle unseen labels at inference time
+            values = sorted(df[col].unique().tolist()) + ["unknown"]
+            le.fit(values)
+            df[col] = le.transform(df[col])
             encoders[col] = le
         else:
             le = encoders[col]
@@ -169,7 +172,7 @@ def train(data_path: str, dev: bool = False):
         "categorical_cols":   CATEGORICAL_COLS,
         "val_auc_roc":        float(auc),
         "val_log_loss":       float(loss),
-        "n_estimators":       model.best_ntree_limit or 300,
+        "n_estimators":       getattr(model, "best_iteration", None) or getattr(model, "best_ntree_limit", None) or 300,
     }
     contract_path = os.path.join(MODELS_DIR, "ctr_features.json")
     with open(contract_path, "w") as f:

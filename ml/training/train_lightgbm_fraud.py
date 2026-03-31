@@ -93,13 +93,19 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def temporal_split(df: pd.DataFrame):
-    """Split on day: first 3 days train, day 4+ test."""
+    """Split on day: first 3 days train, day 4+ test.
+    Falls back to random 80/20 split when only one day is present."""
     days = sorted(df["day"].unique())
     n_train_days = max(1, int(len(days) * 0.75))
     train_days = set(days[:n_train_days])
+    test_days = set(days) - train_days
+    log.info("Train days: %s, Test days: %s", sorted(train_days), sorted(test_days))
+    if not test_days:
+        log.warning("Only one day in dataset — falling back to random 80/20 split.")
+        train_df = df.sample(frac=0.8, random_state=42)
+        test_df  = df.drop(train_df.index)
+        return train_df.copy(), test_df.copy()
     train_mask = df["day"].isin(train_days)
-    log.info("Train days: %s, Test days: %s",
-             sorted(train_days), sorted(set(days) - train_days))
     return df[train_mask].copy(), df[~train_mask].copy()
 
 
