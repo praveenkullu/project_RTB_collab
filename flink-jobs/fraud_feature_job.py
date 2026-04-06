@@ -29,7 +29,13 @@ from pyflink.datastream.functions import (
     RuntimeContext,
     MapFunction,
 )
+from pyflink.common.watermark_strategy import TimestampAssigner
 from pyflink.datastream.window import SlidingEventTimeWindows, TumblingEventTimeWindows
+
+
+class WallClockTimestampAssigner(TimestampAssigner):
+    def extract_timestamp(self, value, record_timestamp):
+        return int(time.time() * 1000)
 
 log = logging.getLogger("fraud-feature-job")
 
@@ -203,7 +209,7 @@ def build_job():
         .assign_timestamps_and_watermarks(
             WatermarkStrategy
             .for_bounded_out_of_orderness(Duration.of_seconds(10))
-            .with_timestamp_assigner(lambda e, ts: int(time.time() * 1000))
+            .with_timestamp_assigner(WallClockTimestampAssigner())
         )
     )
 

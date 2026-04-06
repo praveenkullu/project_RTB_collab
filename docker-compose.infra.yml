@@ -3,6 +3,7 @@ version: "3.9"
 networks:
   rtb-net:
     driver: bridge
+    name: rtb-net
 
 volumes:
   kafka-data:

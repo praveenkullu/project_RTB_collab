@@ -8,8 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Download PyFlink connector JARs
 RUN mkdir -p /opt/flink/lib && \
-    curl -fsSL "https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/1.18.0/flink-sql-connector-kafka-1.18.0.jar" \
-    -o /opt/flink/lib/flink-sql-connector-kafka-1.18.0.jar
+    curl -fsSL "https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.1.0-1.18/flink-sql-connector-kafka-3.1.0-1.18.jar" \
+    -o /opt/flink/lib/flink-sql-connector-kafka-3.1.0-1.18.jar
 
 # Install Python dependencies
 COPY requirements.txt /app/requirements.txt

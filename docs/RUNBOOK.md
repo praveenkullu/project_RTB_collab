@@ -1,6 +1,6 @@
 # RTB System - Operational Runbook
 
-**Last Updated:** 2026-03-30
+**Last Updated:** 2026-03-31
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@
   python3 --version  # >= 3.11
   ```
 
-- **RAM:** Minimum 8GB; 16GB recommended for full stack
+- **RAM:** Minimum 8GB (standalone feature jobs); 16GB required if running PyFlink mini-cluster mode
 - **Disk:** 50GB free for data + models + Docker images
 - **Network:** Stable internet connection (for Kaggle data download)
 
@@ -209,24 +209,37 @@ docker compose exec kafka kafka-consumer-groups \
 
 ---
 
-### Phase 6: Verify Flink Jobs
+### Phase 6: Verify Feature Extraction Jobs
 
+The feature extraction jobs run in one of two modes depending on available RAM (see Issue 2 for switching instructions):
+
+**Standalone mode (default — no JVM, ~25 MB each):**
 ```bash
-# Check Flink web UI
-open http://localhost:8081
+docker compose logs flink-ctr-job | tail -5
+docker compose logs flink-fraud-job | tail -5
 
-# Or via CLI:
-docker compose logs flink-ctr-job
-docker compose logs flink-fraud-job
-
-# Expected: "CTR Feature Extraction Job" and "Fraud Feature Extraction Job" running
+# Expected:
+# CTR feature standalone started — consuming bid-requests → enriched-bid-requests
+# Fraud feature standalone started — consuming click-events → enriched-click-events
 ```
 
-**In Flink UI:**
-1. Go to http://localhost:8081
-2. Click "Running Jobs"
-3. Should see two jobs: "CTR Feature Extraction Job" and "Fraud Feature Extraction Job"
-4. Click each job to see task topology and metrics
+In standalone mode the Flink web UI at http://localhost:8081 will show **0 running jobs** — this is correct.
+
+**PyFlink mini-cluster mode (requires 16GB+ free RAM):**
+```bash
+docker compose logs flink-ctr-job | tail -5
+docker compose logs flink-fraud-job | tail -5
+
+# Expected: "CTR Feature Extraction Job" and "Fraud Feature Extraction Job" appear in:
+open http://localhost:8081  # Flink UI > Running Jobs
+```
+
+**Verify enriched topic is receiving data (both modes):**
+```bash
+docker exec kafka kafka-run-class kafka.tools.GetOffsetShell \
+  --broker-list localhost:9092 --topic enriched-bid-requests
+# Expected: non-zero offsets on all 3 partitions
+```
 
 ---
 
@@ -483,17 +496,20 @@ docker compose exec kafka kafka-topics \
   --create --if-not-exists --topic bid-requests --partitions 3 --replication-factor 1
 ```
 
-### Issue 2: PyFlink Job Submission Failures
+### Issue 2: PyFlink Job Failures / JVM Crash
 
-**Symptom:** Flink jobs show "FAILED" in web UI
+**Symptom A:** Flink jobs show "FAILED" in web UI; container logs show Java errors
 
-**Cause:**
+**Symptom B:** Container logs show `SIGSEGV` / `G1ParScanThreadState` JVM crash and containers restart repeatedly
+
+**Cause of Symptom A:**
 1. Java version mismatch
 2. Python dependencies missing
 3. Kafka connection timeout
-4. Redis unreachable
 
-**Fix:**
+**Cause of Symptom B:** Insufficient RAM. The PyFlink local mini-cluster requires ~1–1.5 GB JVM heap **per job** on top of the rest of the stack. On machines with less than ~4 GB free, the G1 GC crashes under memory pressure.
+
+**Fix for Symptom A:**
 ```bash
 # Check Flink logs
 docker compose logs flink-ctr-job | grep -i error
@@ -503,10 +519,29 @@ docker compose build flink-ctr-job flink-fraud-job
 
 # Ensure Kafka and Redis are healthy BEFORE starting Flink
 docker compose up -d kafka redis
-docker compose wait kafka redis  # or manual check
 docker compose up -d jobmanager taskmanager
 docker compose up -d flink-ctr-job flink-fraud-job
 ```
+
+**Fix for Symptom B — Switch to standalone mode (no JVM):**
+
+Edit `docker-compose.flink.yml` and change the two `command:` lines:
+```yaml
+# Standalone (no JVM, ~25 MB per job):
+command: ["python3", "ctr_feature_standalone.py"]
+command: ["python3", "fraud_feature_standalone.py"]
+
+# PyFlink mini-cluster (needs ~1.5 GB free per job):
+command: ["python3", "ctr_feature_job.py"]
+command: ["python3", "fraud_feature_job.py"]
+```
+
+Then apply without rebuild (both scripts are already in the image):
+```bash
+docker compose -f docker-compose.infra.yml -f docker-compose.flink.yml up -d --no-deps flink-ctr-job flink-fraud-job
+```
+
+Standalone mode writes the same Redis keys with the same TTLs. The only difference is windowing: standalone uses time-bucketed Redis counters instead of proper Flink event-time windows.
 
 ### Issue 3: ML Services Won't Start (Model Not Found)
 
@@ -570,13 +605,56 @@ docker compose exec redis redis-cli PING
 # Change socket_timeout=2 to socket_timeout=5
 ```
 
-### Issue 6: No Data Flowing (Empty bid_logs)
+### Issue 6: Docker Network Split Across Compose Files
+
+**Symptom:** Producers log `Failed to resolve 'kafka:29092': Name or service not known` or `Connection refused` even though Kafka container is running. `bid_logs` stays empty.
+
+**Cause:** Docker Compose adds a project-name prefix to networks unless a `name:` field is set. If the infra stack (`docker-compose.infra.yml`) creates `rtb-net` but ML services are started with the main `docker-compose.yml` (no `name:` field), Docker creates a second network `project_rtb_collab_rtb-net`. Some containers end up on different networks and cannot reach each other.
+
+**Diagnosis:**
+```bash
+docker network ls | grep rtb
+# Problem: two rtb networks exist
+#   project_rtb_collab_rtb-net   (ML services, Kafka)
+#   rtb-net                       (producers, Flink jobs)
+
+docker network inspect rtb-net --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect project_rtb_collab_rtb-net --format '{{range .Containers}}{{.Name}} {{end}}'
+# Kafka and producers should be on the SAME network
+```
+
+**Fix:** Connect split containers to the network where Kafka is actually listening, then restart them so rdkafka gets fresh DNS:
+```bash
+# Find which network Kafka is on:
+docker inspect kafka --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}: {{$v.IPAddress}}{{"\n"}}{{end}}'
+
+# Connect all other containers to that same network, e.g.:
+docker network connect project_rtb_collab_rtb-net avazu-producer
+docker network connect project_rtb_collab_rtb-net talkingdata-producer
+docker network connect project_rtb_collab_rtb-net flink-ctr-job
+docker network connect project_rtb_collab_rtb-net flink-fraud-job
+
+# Restart containers to flush rdkafka's cached IP
+docker restart avazu-producer talkingdata-producer flink-ctr-job flink-fraud-job
+```
+
+**Prevention:** Always start the full stack with a single compose command so all containers share one network definition:
+```bash
+docker compose up -d          # uses docker-compose.yml (defines rtb-net)
+# OR
+docker compose -f docker-compose.infra.yml -f docker-compose.flink.yml up -d
+```
+Never mix `docker compose up` (main file) with `docker compose -f docker-compose.infra.yml up` for different service groups.
+
+---
+
+### Issue 7: No Data Flowing (Empty bid_logs)
 
 **Symptom:** After 2 minutes, `SELECT COUNT(*) FROM bid_logs;` returns 0
 
 **Cause:**
-1. Producers not running
-2. Flink jobs not processing
+1. Producers not running or not reaching Kafka (see Issue 6 for network split)
+2. Feature extraction jobs not processing
 3. Bid engine not consuming
 4. ML services offline
 
@@ -584,26 +662,25 @@ docker compose exec redis redis-cli PING
 ```bash
 # 1. Check producers are sending
 docker compose logs avazu-producer | grep "Sent.*messages"
+# If you see "Failed to resolve kafka" — see Issue 6 (network split)
 
 # 2. Check Kafka has data
-docker compose exec kafka kafka-console-consumer \
-  --bootstrap-server kafka:29092 \
-  --topic bid-requests \
-  --from-beginning \
-  --max-messages 1 --timeout-ms 3000
+docker exec kafka kafka-run-class kafka.tools.GetOffsetShell \
+  --broker-list localhost:9092 --topic bid-requests
 
-# 3. Check Flink is processing
-docker compose logs flink-ctr-job | grep -i "window\|aggregate"
+# 3. Check feature extraction jobs are running
+docker compose logs flink-ctr-job | tail -5
+# Standalone: expect "CTR feature standalone started"
+# PyFlink: expect no JVM crash, job visible at http://localhost:8081
 
 # 4. Check enriched topics have data
-docker compose exec kafka kafka-console-consumer \
-  --bootstrap-server kafka:29092 \
-  --topic enriched-bid-requests \
-  --from-beginning \
-  --max-messages 1 --timeout-ms 3000
+docker exec kafka kafka-run-class kafka.tools.GetOffsetShell \
+  --broker-list localhost:9092 --topic enriched-bid-requests
+# Should show non-zero offsets
 
-# 5. Check bid-engine is consuming
-docker compose logs bid-engine | grep -i "consumed\|processed"
+# 5. Check bid-engine consumer group is active
+docker exec kafka kafka-consumer-groups --bootstrap-server localhost:9092 \
+  --describe --group bid-engine
 
 # 6. Check ML services are responding
 curl http://localhost:8001/health
@@ -632,7 +709,9 @@ Then restart:
 docker compose restart avazu-producer talkingdata-producer
 ```
 
-### Increase Flink Parallelism
+### Increase Flink Parallelism (PyFlink mode only)
+
+This applies only when running `ctr_feature_job.py` / `fraud_feature_job.py`. Standalone scripts are single-threaded.
 
 ```python
 # In flink-jobs/ctr_feature_job.py:
@@ -799,10 +878,20 @@ docker compose restart redis
 # Services will use defaults if cache misses occur
 ```
 
-### Scenario 3: Flink Job Stuck
+### Scenario 3: Feature Extraction Job Stuck
 
+**Standalone mode:**
 ```bash
-# Cancel the job
+# Simply restart the containers
+docker compose restart flink-ctr-job flink-fraud-job
+
+# Features will repopulate from live stream within seconds
+```
+
+**PyFlink mini-cluster mode:**
+```bash
+# Cancel via Flink REST API
+curl -s http://localhost:8081/jobs | jq '.jobs[].id'
 docker compose exec jobmanager flink cancel <JOB_ID>
 
 # Or restart task manager
@@ -811,6 +900,8 @@ docker compose restart taskmanager
 # Or restart all Flink:
 docker compose restart jobmanager taskmanager flink-ctr-job flink-fraud-job
 ```
+
+If PyFlink jobs keep crashing after restart (JVM SIGSEGV), switch to standalone mode — see Issue 2.
 
 ---
 

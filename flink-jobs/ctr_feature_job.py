@@ -28,6 +28,12 @@ from pyflink.datastream.functions import (
     ProcessWindowFunction,
     RuntimeContext,
 )
+from pyflink.common.watermark_strategy import TimestampAssigner
+
+
+class WallClockTimestampAssigner(TimestampAssigner):
+    def extract_timestamp(self, value, record_timestamp):
+        return int(time.time() * 1000)
 from pyflink.datastream.state import ValueStateDescriptor
 from pyflink.datastream.window import SlidingEventTimeWindows, TumblingEventTimeWindows
 
@@ -179,13 +185,14 @@ def build_job():
         .assign_timestamps_and_watermarks(
             WatermarkStrategy
             .for_bounded_out_of_orderness(Duration.of_seconds(10))
-            .with_timestamp_assigner(lambda e, ts: int(time.time() * 1000))
+            .with_timestamp_assigner(WallClockTimestampAssigner())
         )
     )
 
     # ── CTR per app: 1-hour sliding window, 5-min slide ──────────────────────
+    # Note: CTRRedisWriter must NOT be .open()'d here — the connection cannot be
+    # pickled by cloudpickle. Lazy init inside write_ctr() handles this.
     ctr_redis = CTRRedisWriter()
-    ctr_redis.open()
 
     (
         stream
@@ -196,14 +203,14 @@ def build_job():
     )
 
     # ── Impressions per device_type: 1-hour tumbling window ──────────────────
-    import redis as redis_lib
-    redis_client = redis_lib.Redis(host=REDIS_HOST, port=REDIS_PORT,
-                                   decode_responses=True, socket_timeout=2)
-
     def write_impression(kv):
+        import redis as redis_lib, os as _os
         device_type, count = kv
         try:
-            redis_client.set(f"imp:device:{device_type}", str(count), ex=TTL_LONG)
+            r = redis_lib.Redis(host=_os.environ.get("REDIS_HOST", "redis"),
+                                port=int(_os.environ.get("REDIS_PORT", "6379")),
+                                decode_responses=True, socket_timeout=2)
+            r.set(f"imp:device:{device_type}", str(count), ex=TTL_LONG)
         except Exception:
             pass
         return kv
