@@ -1,0 +1,51 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# RTB Pipeline — AWS Terraform Variables
+#
+# Usage:
+#   cp terraform.tfvars.example terraform.tfvars
+#   Edit terraform.tfvars with your real values
+#   terraform.tfvars is git-ignored — never commit it
+# ──────────────────────────────────────────────────────────────────────────────
+
+# AWS credentials
+# RECOMMENDED: Leave these empty and authenticate via the AWS CLI instead:
+#   aws configure               # creates ~/.aws/credentials
+#   export AWS_PROFILE=default  # or a named profile
+#
+# Only set these if you cannot use the CLI:
+# aws_access_key = "AKIAIOSFODNN7EXAMPLE"
+# aws_secret_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+# Region
+# us-east-1 (N. Virginia) — cheapest spot prices for t3 family
+# eu-central-1 (Frankfurt) — closer to Hetzner fsn1 geographically
+# aws_region = "us-east-1"
+
+# Instance type — matches Hetzner cx42 (4 vCPU / 16 GB RAM)
+# | Type        | vCPU | RAM  | On-Demand/mo | Spot/mo (est.) |
+# |-------------|------|------|-------------|----------------|
+# | t3.large    |  2   |  8GB |     ~$60    |    ~$20-25     |  (tight for full stack)
+# | t3.xlarge   |  4   | 16GB |    ~$120    |    ~$35-45     |  (recommended, matches Hetzner)
+# | t3.2xlarge  |  8   | 32GB |    ~$240    |    ~$70-90     |  (headroom for Flink)
+# instance_type = "t3.xlarge"
+
+# Spot instances (~60-70% cheaper than on-demand)
+# Interruptions are rare for t3 in us-east-1; instance stops (not terminates),
+# so data is preserved. Run terraform apply again to restart after interruption.
+# use_spot_instance = true
+# spot_max_price    = ""  # empty = up to on-demand price (recommended)
+
+# EBS volume (gp3, matches Hetzner cx42 160 GB disk — 80 GB is sufficient)
+# root_volume_size = 80
+
+# SSH keys (same defaults as Hetzner deployment)
+# ssh_public_key_path  = "~/.ssh/id_rsa.pub"
+# ssh_private_key_path = "~/.ssh/id_rsa"
+
+# Security: restrict SSH to your IP (strongly recommended)
+# Find your IP: curl -s https://api.ipify.org
+# allowed_ssh_cidrs = ["YOUR.IP.HERE/32"]
+
+# Optional: expose additional ports
+# expose_prometheus = true   # port 9090
+# expose_bid_engine = true   # port 8003

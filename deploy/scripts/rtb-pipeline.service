@@ -1,0 +1,30 @@
+[Unit]
+Description=RTB Pipeline (Docker Compose)
+Documentation=https://github.com/your-org/project_RTB_collab
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/rtb
+
+# Start: bring up all services (depends_on in compose handles ordering)
+ExecStart=/usr/bin/docker compose up -d
+
+# Stop: graceful shutdown
+ExecStop=/usr/bin/docker compose down --timeout 30
+
+# Reload: restart without full teardown
+ExecReload=/usr/bin/docker compose restart
+
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+# Restart after crash but not after clean stop
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
