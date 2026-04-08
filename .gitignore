@@ -15,3 +15,17 @@ build/
 target/
 .claude
 CLAUDE.md
+
+# Terraform — Hetzner
+deploy/terraform/.terraform/
+deploy/terraform/.terraform.lock.hcl
+deploy/terraform/terraform.tfstate
+deploy/terraform/terraform.tfstate.backup
+deploy/terraform/terraform.tfvars
+
+# Terraform — AWS
+deploy/terraform/aws/.terraform/
+deploy/terraform/aws/.terraform.lock.hcl
+deploy/terraform/aws/terraform.tfstate
+deploy/terraform/aws/terraform.tfstate.backup
+deploy/terraform/aws/terraform.tfvars
