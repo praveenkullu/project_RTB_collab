@@ -22,6 +22,7 @@ services:
       REDIS_TTL_SHORT: "900"
       REDIS_TTL_LONG: "7200"
     command: ["python3", "ctr_feature_standalone.py"]
+    # command: ["python3", "ctr_feature_job.py"]
     depends_on:
       jobmanager:
         condition: service_healthy
@@ -44,6 +45,7 @@ services:
       REDIS_TTL_SHORT: "900"
       REDIS_TTL_LONG: "7200"
     command: ["python3", "fraud_feature_standalone.py"]
+    # command: ["python3", "fraud_feature_job.py"]
     depends_on:
       jobmanager:
         condition: service_healthy
