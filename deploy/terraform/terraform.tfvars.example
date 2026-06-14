@@ -1,0 +1,31 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# RTB Pipeline — Terraform Variables
+#
+# Usage:
+#   cp terraform.tfvars.example terraform.tfvars
+#   Edit terraform.tfvars with your real values
+#   terraform.tfvars is git-ignored — never commit it
+# ──────────────────────────────────────────────────────────────────────────────
+
+# REQUIRED: Hetzner Cloud API token
+# Create at: https://console.hetzner.cloud -> (your project) -> Security -> API Tokens
+# Use a Read+Write token.
+hcloud_token = "your-hetzner-api-token-here"
+
+# SSH key paths (defaults work for standard key names)
+# ssh_public_key_path  = "~/.ssh/id_rsa.pub"
+# ssh_private_key_path = "~/.ssh/id_rsa"
+
+# Server configuration
+# server_name     = "rtb-pipeline"
+# server_type     = "cx42"   # 4 vCPU / 16 GB RAM / 160 GB disk / ~$14.49/mo
+# server_location = "fsn1"   # Falkenstein, Germany (cheapest)
+# server_image    = "ubuntu-22.04"
+
+# Security: restrict SSH to your IP (strongly recommended)
+# Find your IP: curl -s https://api.ipify.org
+# allowed_ssh_cidrs = ["YOUR.IP.HERE/32"]
+
+# Optional: expose additional ports
+# expose_prometheus = true   # port 9090
+# expose_bid_engine = true   # port 8003

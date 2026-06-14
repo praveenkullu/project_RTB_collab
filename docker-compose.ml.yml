@@ -1,0 +1,64 @@
+version: "3.9"
+
+# ML serving services: CTR and Fraud microservices.
+# Requires trained model artifacts in ./ml/models/
+# Run with: docker compose -f docker-compose.infra.yml -f docker-compose.ml.yml up -d
+
+networks:
+  rtb-net:
+    external: true
+
+services:
+
+  ctr-service:
+    build:
+      context: ./services/ctr-service
+    container_name: ctr-service
+    networks:
+      - rtb-net
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./ml/models:/app/models:ro
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MODELS_DIR: /app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  fraud-service:
+    build:
+      context: ./services/fraud-service
+    container_name: fraud-service
+    networks:
+      - rtb-net
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./ml/models:/app/models:ro
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MODELS_DIR: /app/models
+      FRAUD_SCORE_THRESHOLD: "0.7"
+      FRAUD_WEIGHT_RULES: "0.4"
+      FRAUD_WEIGHT_ANOMALY: "0.25"
+      FRAUD_WEIGHT_SUPERVISED: "0.35"
+      MAX_CLICKS_PER_MINUTE: "100"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s

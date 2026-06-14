@@ -1,0 +1,56 @@
+version: "3.9"
+
+# Extends docker-compose.infra.yml with Flink job submission.
+# Run with: docker compose -f docker-compose.infra.yml -f docker-compose.flink.yml up -d
+
+networks:
+  rtb-net:
+    external: true
+
+services:
+
+  flink-ctr-job:
+    build:
+      context: ./flink-jobs
+    container_name: flink-ctr-job
+    networks:
+      - rtb-net
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_TTL_SHORT: "900"
+      REDIS_TTL_LONG: "7200"
+    command: ["python3", "ctr_feature_standalone.py"]
+    # command: ["python3", "ctr_feature_job.py"]
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: on-failure
+
+  flink-fraud-job:
+    build:
+      context: ./flink-jobs
+    container_name: flink-fraud-job
+    networks:
+      - rtb-net
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_TTL_SHORT: "900"
+      REDIS_TTL_LONG: "7200"
+    command: ["python3", "fraud_feature_standalone.py"]
+    # command: ["python3", "fraud_feature_job.py"]
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: on-failure

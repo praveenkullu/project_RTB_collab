@@ -1,0 +1,48 @@
+version: "3.9"
+
+# Extends docker-compose.infra.yml with Kafka producer services.
+# Run with: docker compose -f docker-compose.infra.yml -f docker-compose.pipeline.yml up -d
+
+networks:
+  rtb-net:
+    external: true
+
+services:
+
+  avazu-producer:
+    build:
+      context: ./producers
+    container_name: avazu-producer
+    networks:
+      - rtb-net
+    volumes:
+      - ./data:/app/data:ro
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_BID_REQUESTS: bid-requests
+      AVAZU_FILE: data/avazu/avazu_dev.csv
+      PRODUCER_RATE: "500"
+    command: ["python", "avazu_producer.py", "--loop"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  talkingdata-producer:
+    build:
+      context: ./producers
+    container_name: talkingdata-producer
+    networks:
+      - rtb-net
+    volumes:
+      - ./data:/app/data:ro
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_CLICK_EVENTS: click-events
+      TD_FILE: data/talkingdata/td_dev.csv
+      PRODUCER_RATE: "300"
+    command: ["python", "talkingdata_producer.py", "--loop"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: on-failure
