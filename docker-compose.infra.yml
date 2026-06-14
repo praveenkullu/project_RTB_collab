@@ -178,7 +178,7 @@ services:
     ports:
       - "9308:9308"
     command:
-      - "--kafka.server=kafka:29092"
+      - "--kafka.server=kafka:9092"
     depends_on:
       kafka:
         condition: service_healthy
@@ -233,7 +233,7 @@ services:
     networks:
       - rtb-net
     ports:
-      - "3000:3000"
+      - "3003:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin

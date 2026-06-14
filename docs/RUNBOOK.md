@@ -307,7 +307,7 @@ docker compose exec postgres psql -U rtb -d rtb -c \
 | Flink | http://localhost:8081 | Flink web UI with 2 running jobs |
 | Kafka (JMX) | http://localhost:9101 | JMX metrics endpoint |
 | Prometheus | http://localhost:9090 | Prometheus UI with metrics |
-| Grafana | http://localhost:3000 | Login page (admin/admin) |
+| Grafana | http://localhost:3003 | Login page (admin/admin) |
 | CTR Service | http://localhost:8001/health | `{"status":"ok","loaded":true}` |
 | Fraud Service | http://localhost:8002/health | `{"status":"ok","lgb_loaded":true,"if_loaded":true}` |
 | Bid Engine | http://localhost:8003/health | `{"status":"ok","kafka_consumer":true,"db_pool":true}` |
@@ -435,7 +435,7 @@ python scripts/evaluate_pipeline.py --hours 1
 ### Grafana Setup
 
 ```bash
-# 1. Open http://localhost:3000
+# 1. Open http://localhost:3003
 # 2. Login: admin / admin
 # 3. Home > Dashboards > RTB Dashboard (pre-configured)
 

@@ -108,7 +108,7 @@ This is a Real-Time Bidding (RTB) stream processing pipeline for research purpos
     ┌──────────────────────────────┐
     │  Monitoring Stack            │
     │  - Prometheus :9090          │
-    │  - Grafana :3000             │
+    │  - Grafana :3003             │
     │  - Alert Rules               │
     └──────────────────────────────┘
 ```
@@ -600,7 +600,7 @@ Total E2E Latency: 100-250ms (target: <200ms P99)
 | jobmanager | flink:1.18-java11 | 8081 | rtb-net | flink-checkpoints | none |
 | taskmanager | flink:1.18-java11 | — | rtb-net | flink-checkpoints | jobmanager (healthy) |
 | prometheus | prom/prometheus | 9090 | rtb-net | prometheus-data | none |
-| grafana | grafana/grafana | 3000 | rtb-net | grafana-data | prometheus (healthy) |
+| grafana | grafana/grafana | 3003 | rtb-net | grafana-data | prometheus (healthy) |
 | avazu-producer | Custom (python:3.11) | — | rtb-net | ./data (RO) | kafka-init (success) |
 | talkingdata-producer | Custom (python:3.11) | — | rtb-net | ./data (RO) | kafka-init (success) |
 | flink-ctr-job | Custom (python:3.11) | — | rtb-net | — | jobmanager + redis + kafka-init |

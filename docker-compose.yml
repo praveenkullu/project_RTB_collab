@@ -164,12 +164,37 @@ services:
       timeout: 5s
       retries: 5
 
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:latest
+    container_name: kafka-exporter
+    hostname: kafka-exporter
+    networks: [rtb-net]
+    ports: ["9308:9308"]
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    container_name: postgres-exporter
+    hostname: postgres-exporter
+    networks: [rtb-net]
+    ports: ["9187:9187"]
+    environment:
+      DATA_SOURCE_NAME: "postgresql://rtb:rtb_password@postgres:5432/rtb?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:latest
     container_name: grafana
     hostname: grafana
     networks: [rtb-net]
-    ports: ["3000:3000"]
+    ports: ["3003:3000"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
@@ -235,7 +260,7 @@ services:
       REDIS_PORT: "6379"
       REDIS_TTL_SHORT: "900"
       REDIS_TTL_LONG: "7200"
-    command: ["python3", "ctr_feature_job.py"]
+    command: ["python3", "ctr_feature_standalone.py"]
     depends_on:
       jobmanager:
         condition: service_healthy
@@ -256,7 +281,7 @@ services:
       REDIS_PORT: "6379"
       REDIS_TTL_SHORT: "900"
       REDIS_TTL_LONG: "7200"
-    command: ["python3", "fraud_feature_job.py"]
+    command: ["python3", "fraud_feature_standalone.py"]
     depends_on:
       jobmanager:
         condition: service_healthy
